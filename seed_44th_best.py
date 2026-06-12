@@ -3,34 +3,127 @@ import re
 import time
 import subprocess
 import webbrowser
-from datetime import datetime
 
 # ============================================================
 # 44th Seed Bot
 # Checks exact SquadBrowser pages, selects the best server below
 # the target player count, opens it in the default browser, and
-# clicks the green Connect button using screen detection.
+# uses TAB + ENTER to activate Connect.
 # ============================================================
 
-PLAYER_LIMIT = 44
+DEFAULT_PLAYER_LIMIT = 44
 CHECK_INTERVAL_SECONDS = 60
 
 CLOSE_SQUAD_WHEN_DONE = True
-AUTO_CLICK_CONNECT = True
+AUTO_CONNECT = True
+
+# Join method:
+# "tab" = opens default browser, presses TAB several times, then ENTER.
+# This avoids SquadBrowser verification issues.
+CONNECT_METHOD = "tab"
+
+# Number of Tab presses before Enter.
+# If it does not land on Connect for someone, change this number.
+TAB_PRESSES = 11
+
+# Seconds to wait after opening the server page before pressing Tab/Enter.
+PAGE_LOAD_SECONDS = 7
+
+# Hidden browser used only to read SquadBrowser player counts.
+# The bot auto-detects Brave, Chrome, then Edge.
 HEADLESS_FOR_CHECKS = True
 
-SERVERS = [
-    {"number": 1, "name": "44th Royal Anglian #1", "url": "https://squadbrowser.app/servers/LICENSED-1009242"},
-    {"number": 2, "name": "44th Royal Anglian #2", "url": "https://squadbrowser.app/servers/LICENSED-1008895"},
-    {"number": 3, "name": "44th Royal Anglian #3", "url": "https://squadbrowser.app/servers/LICENSED-1009244"},
-    {"number": 4, "name": "44th Royal Anglian #4", "url": "https://squadbrowser.app/servers/LICENSED-1009245"},
+ALL_SERVERS = [
+    {
+        "number": 1,
+        "name": "44th Royal Anglian #1",
+        "url": "https://squadbrowser.app/servers/LICENSED-1009242",
+    },
+    {
+        "number": 2,
+        "name": "44th Royal Anglian #2",
+        "url": "https://squadbrowser.app/servers/LICENSED-1008895",
+    },
+    {
+        "number": 3,
+        "name": "44th Royal Anglian #3",
+        "url": "https://squadbrowser.app/servers/LICENSED-1009244",
+    },
+    {
+        "number": 4,
+        "name": "44th Royal Anglian #4",
+        "url": "https://squadbrowser.app/servers/LICENSED-1009245",
+    },
 ]
 
-SQUAD_PROCESS_NAMES = ["SquadGame.exe", "SquadGame_BE.exe", "Squad.exe"]
+SQUAD_PROCESS_NAMES = [
+    "SquadGame.exe",
+    "SquadGame_BE.exe",
+    "Squad.exe",
+]
 
 
 def clear_screen():
     os.system("cls" if os.name == "nt" else "clear")
+
+
+def ask_settings():
+    clear_screen()
+    print("=" * 44)
+    print("          44th Seed Bot")
+    print("=" * 44)
+    print()
+
+    print("Which servers do you want to seed?")
+    print("Examples:")
+    print("  1,2,3,4")
+    print("  2,3,4")
+    print("  3")
+    print()
+
+    raw_servers = input("Servers to seed [1,2,3,4]: ").strip()
+
+    if not raw_servers:
+        selected_numbers = [1, 2, 3, 4]
+    else:
+        selected_numbers = []
+
+        for part in raw_servers.replace(" ", "").split(","):
+            if not part:
+                continue
+
+            try:
+                number = int(part)
+            except ValueError:
+                continue
+
+            if number in [1, 2, 3, 4] and number not in selected_numbers:
+                selected_numbers.append(number)
+
+        if not selected_numbers:
+            print()
+            print("No valid servers entered. Using 1,2,3,4.")
+            selected_numbers = [1, 2, 3, 4]
+
+    print()
+    raw_limit = input(f"Which player count should it switch at? [{DEFAULT_PLAYER_LIMIT}]: ").strip()
+
+    if not raw_limit:
+        player_limit = DEFAULT_PLAYER_LIMIT
+    else:
+        try:
+            player_limit = int(raw_limit)
+        except ValueError:
+            print()
+            print(f"Invalid number. Using {DEFAULT_PLAYER_LIMIT}.")
+            player_limit = DEFAULT_PLAYER_LIMIT
+
+    selected_servers = [
+        server for server in ALL_SERVERS
+        if server["number"] in selected_numbers
+    ]
+
+    return selected_servers, player_limit
 
 
 def find_existing_path(paths):
@@ -42,17 +135,25 @@ def find_existing_path(paths):
 
 
 def find_browser():
-    """Auto-detect Brave, Chrome, or Edge for the hidden Selenium checker."""
+    """
+    Returns:
+    (browser_type, executable_path)
+
+    browser_type can be:
+    brave, chrome, edge
+    """
     brave_paths = [
         r"%PROGRAMFILES%\BraveSoftware\Brave-Browser\Application\brave.exe",
         r"%PROGRAMFILES(X86)%\BraveSoftware\Brave-Browser\Application\brave.exe",
         r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe",
     ]
+
     chrome_paths = [
         r"%PROGRAMFILES%\Google\Chrome\Application\chrome.exe",
         r"%PROGRAMFILES(X86)%\Google\Chrome\Application\chrome.exe",
         r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",
     ]
+
     edge_paths = [
         r"%PROGRAMFILES(X86)%\Microsoft\Edge\Application\msedge.exe",
         r"%PROGRAMFILES%\Microsoft\Edge\Application\msedge.exe",
@@ -98,10 +199,14 @@ def close_squad():
 
 
 def build_driver(headless=True):
-    """Build a Selenium driver using Brave, Chrome, or Edge depending on what is installed."""
+    """
+    Builds a Selenium driver using Brave, Chrome, or Edge depending on
+    what is installed on the user's PC.
+    """
     from selenium import webdriver
 
     browser_type, browser_path = find_browser()
+
     if not browser_type:
         raise RuntimeError("No supported browser found. Install Brave, Chrome, or Edge.")
 
@@ -111,9 +216,13 @@ def build_driver(headless=True):
         from webdriver_manager.chrome import ChromeDriverManager
 
         options = ChromeOptions()
-        options.binary_location = browser_path
+
+        if browser_path:
+            options.binary_location = browser_path
+
         if headless:
             options.add_argument("--headless=new")
+
         options.add_argument("--disable-gpu")
         options.add_argument("--window-size=1400,1000")
         options.add_argument("--log-level=3")
@@ -131,9 +240,13 @@ def build_driver(headless=True):
         from webdriver_manager.microsoft import EdgeChromiumDriverManager
 
         options = EdgeOptions()
-        options.binary_location = browser_path
+
+        if browser_path:
+            options.binary_location = browser_path
+
         if headless:
             options.add_argument("--headless=new")
+
         options.add_argument("--disable-gpu")
         options.add_argument("--window-size=1400,1000")
         options.add_argument("--log-level=3")
@@ -160,10 +273,13 @@ def wait_for_rendered_text(driver, timeout=25):
 
     while time.time() < end:
         text = get_body_text(driver)
+
         if text:
             last_text = text
 
-        # Supports 34/98 and 99(+9) / 98
+        # Supports:
+        # 34/98
+        # 99(+9) / 98
         if re.search(r"\b\d{1,3}(?:\s*\(\+\d{1,3}\))?\s*/\s*\d{1,3}\b", text):
             return text
 
@@ -174,11 +290,17 @@ def wait_for_rendered_text(driver, timeout=25):
 
 def parse_player_count(text):
     matches = []
+
+    # Supports:
+    # 35/98
+    # 35 / 98
+    # 99(+9) / 98
     pattern = r"\b(\d{1,3})(?:\s*\(\+\d{1,3}\))?\s*/\s*(\d{1,3})\b"
 
     for match in re.finditer(pattern, text):
         players = int(match.group(1))
         max_players = int(match.group(2))
+
         if 0 <= players <= 150 and 50 <= max_players <= 150:
             matches.append((players, max_players, match.start()))
 
@@ -186,6 +308,7 @@ def parse_player_count(text):
         return None, None
 
     preferred = [item for item in matches if 80 <= item[1] <= 120]
+
     if preferred:
         players, max_players, _ = preferred[0]
         return players, max_players
@@ -195,11 +318,17 @@ def parse_player_count(text):
 
 
 def parse_map_time(text):
-    match = re.search(r"\bTIME\s*\|\s*([0-9]{1,2}h[0-9]{2})\b", text, flags=re.IGNORECASE)
+    match = re.search(
+        r"\bTIME\s*\|\s*([0-9]{1,2}h[0-9]{2})\b",
+        text,
+        flags=re.IGNORECASE,
+    )
+
     if match:
         return match.group(1)
 
     match = re.search(r"\b([0-9]{1,2}h[0-9]{2})\b", text)
+
     if match:
         return match.group(1)
 
@@ -208,6 +337,7 @@ def parse_map_time(text):
 
 def fetch_server_count(driver, server):
     driver.get(server["url"])
+
     text = wait_for_rendered_text(driver, timeout=25)
     players, max_players = parse_player_count(text)
     map_time = parse_map_time(text)
@@ -222,156 +352,202 @@ def fetch_server_count(driver, server):
     }
 
 
-def get_all_servers(driver):
+def get_all_servers(driver, selected_servers):
     results = []
-    for server in SERVERS:
+
+    for server in selected_servers:
         try:
             results.append(fetch_server_count(driver, server))
         except Exception as error:
-            results.append({
-                "number": server["number"],
-                "name": server["name"],
-                "url": server["url"],
-                "players": None,
-                "max_players": None,
-                "map_time": None,
-                "error": str(error),
-            })
+            results.append(
+                {
+                    "number": server["number"],
+                    "name": server["name"],
+                    "url": server["url"],
+                    "players": None,
+                    "max_players": None,
+                    "map_time": None,
+                    "error": str(error),
+                }
+            )
+
     return results
 
 
-def choose_best_below_limit(servers):
+def get_candidates_below_limit(servers, player_limit):
     candidates = [
-        server for server in servers
-        if server["players"] is not None and server["players"] < PLAYER_LIMIT
+        server
+        for server in servers
+        if server["players"] is not None and server["players"] < player_limit
+    ]
+
+    candidates.sort(key=lambda server: (server["players"], -server["number"]), reverse=True)
+    return candidates
+
+
+def choose_best_below_limit(servers, player_limit):
+    candidates = get_candidates_below_limit(servers, player_limit)
+    if not candidates:
+        return None
+    return candidates[0]
+
+
+def choose_next_after_current(servers, current_number, player_limit):
+    candidates = [
+        server
+        for server in get_candidates_below_limit(servers, player_limit)
+        if server["number"] != current_number
     ]
 
     if not candidates:
         return None
 
-    # Highest player count below target wins. Tie breaker: lower server number.
-    candidates.sort(key=lambda server: (server["players"], -server["number"]), reverse=True)
     return candidates[0]
 
 
-def print_header():
+def print_header(selected_servers, player_limit):
     clear_screen()
-    print("=" * 42)
-    print("        44th Seed Bot")
-    print("=" * 42)
-    print(f"Target: {PLAYER_LIMIT} players")
-    print(f"Check: every {CHECK_INTERVAL_SECONDS} seconds")
+    server_numbers = ",".join(str(server["number"]) for server in selected_servers)
+
+    print("=" * 44)
+    print("          44th Seed Bot")
+    print("=" * 44)
+    print(f"Servers: {server_numbers}")
+    print(f"Switch:  {player_limit} players")
+    print(f"Check:   every {CHECK_INTERVAL_SECONDS} seconds")
     print()
+
+
+def format_server_line(server):
+    if server["players"] is None:
+        return f"Server {server['number']}: --/-- | time --"
+
+    time_text = server.get("map_time") or "--"
+    return f"Server {server['number']}: {server['players']}/{server['max_players']} | time {time_text}"
 
 
 def print_status(servers):
     print("Server status")
-    print("-" * 42)
+    print("-" * 44)
+
     for server in servers:
-        if server["players"] is None:
-            print(f"Server {server['number']}: --/-- | time --")
-        else:
-            time_text = server.get("map_time") or "--"
-            print(f"Server {server['number']}: {server['players']}/{server['max_players']} | time {time_text}")
-    print("-" * 42)
+        print(format_server_line(server))
+
+    print("-" * 44)
 
 
-def print_selected(server):
-    time_text = server.get("map_time") or "--"
+def print_target_info(current_target, next_target, player_limit):
+    if current_target is None:
+        return
+
+    time_text = current_target.get("map_time") or "--"
+
     print()
-    print(f"Selected: Server {server['number']} | {server['players']}/{server['max_players']} | time {time_text}")
-    print("Action: open default browser and click Connect")
+    print(
+        f"Current target: Server {current_target['number']} | "
+        f"{current_target['players']}/{current_target['max_players']} | time {time_text}"
+    )
+    print(f"Switch when:    Server {current_target['number']} reaches {player_limit} players")
+
+    if next_target:
+        next_time = next_target.get("map_time") or "--"
+        print(
+            f"Next target:    Server {next_target['number']} | "
+            f"{next_target['players']}/{next_target['max_players']} | time {next_time}"
+        )
+    else:
+        print("Next target:    none below switch count right now")
+
     print()
 
 
-def click_connect_button():
-    """Find the green SquadBrowser Connect button on screen and click it."""
+def open_default_browser(url):
+    webbrowser.open(url)
+
+
+def tab_to_connect():
     import pyautogui
 
-    screenshot = pyautogui.screenshot()
-    width, height = screenshot.size
+    pyautogui.hotkey("ctrl", "l")
+    time.sleep(0.2)
+    pyautogui.press("esc")
+    time.sleep(0.5)
 
-    search_left = int(width * 0.40)
-    search_top = int(height * 0.20)
-    search_right = int(width * 0.98)
-    search_bottom = int(height * 0.80)
+    for _ in range(TAB_PRESSES):
+        pyautogui.press("tab")
+        time.sleep(0.12)
 
-    green_pixels = []
-    step = 4
-
-    for y in range(search_top, search_bottom, step):
-        for x in range(search_left, search_right, step):
-            r, g, b = screenshot.getpixel((x, y))[:3]
-            if g > 135 and r < 90 and b < 130 and g > r * 1.7 and g > b * 1.3:
-                green_pixels.append((x, y))
-
-    if not green_pixels:
-        raise RuntimeError("Could not find the green Connect button on screen.")
-
-    xs = [pixel[0] for pixel in green_pixels]
-    ys = [pixel[1] for pixel in green_pixels]
-
-    click_x = int((min(xs) + max(xs)) / 2)
-    click_y = int((min(ys) + max(ys)) / 2)
-
-    pyautogui.moveTo(click_x, click_y, duration=0.25)
-    pyautogui.click()
+    pyautogui.press("enter")
 
 
-def join_server(server):
-    print_selected(server)
+def join_server(server, next_target, player_limit):
+    print_target_info(server, next_target, player_limit)
+    print("Action: opening server page")
+
     copy_to_clipboard(server["url"])
-    webbrowser.open(server["url"])
+    open_default_browser(server["url"])
 
-    if not AUTO_CLICK_CONNECT:
+    if not AUTO_CONNECT:
         print("Click Connect manually.")
         print()
         return
 
     try:
         print("Waiting for page...")
-        time.sleep(7)
-        print("Clicking Connect...")
-        click_connect_button()
-        print("Connect click sent.")
-        print("Approve the Steam popup if your browser asks.")
+        time.sleep(PAGE_LOAD_SECONDS)
+
+        if CONNECT_METHOD == "tab":
+            tab_to_connect()
+            print("Connect command sent.")
+            print("Approve the Steam popup if your browser asks.")
+        else:
+            print(f"Unknown CONNECT_METHOD: {CONNECT_METHOD}")
+            print("Click Connect manually.")
+
         print()
+
     except Exception as error:
-        print(f"Connect click failed: {error}")
+        print(f"Auto-connect failed: {error}")
         print("Click Connect manually this time.")
         print()
 
 
 def main():
+    selected_servers, player_limit = ask_settings()
     current_server_number = None
+
     driver = build_driver(headless=HEADLESS_FOR_CHECKS)
 
     try:
         while True:
-            print_header()
-            servers = get_all_servers(driver)
+            print_header(selected_servers, player_limit)
+
+            servers = get_all_servers(driver, selected_servers)
             print_status(servers)
 
-            best_server = choose_best_below_limit(servers)
+            best_server = choose_best_below_limit(servers, player_limit)
+
             if best_server is None:
                 print()
-                print(f"All 4 servers are at or above {PLAYER_LIMIT}.")
+                print(f"Selected servers are all at or above {player_limit}.")
                 print("Closing Squad...")
                 close_squad()
                 return
 
+            next_target = choose_next_after_current(servers, best_server["number"], player_limit)
+
             if current_server_number != best_server["number"]:
-                join_server(best_server)
+                join_server(best_server, next_target, player_limit)
                 current_server_number = best_server["number"]
             else:
-                time_text = best_server.get("map_time") or "--"
-                print()
-                print(f"Still seeding: Server {best_server['number']} | {best_server['players']}/{best_server['max_players']} | time {time_text}")
+                print_target_info(best_server, next_target, player_limit)
+                print("Action: still seeding current target")
                 print()
 
             print(f"Next check in {CHECK_INTERVAL_SECONDS} seconds...")
             print()
             time.sleep(CHECK_INTERVAL_SECONDS)
+
     finally:
         try:
             driver.quit()
@@ -391,5 +567,5 @@ if __name__ == "__main__":
         print("Fixes:")
         print("1. Install Brave, Chrome, or Edge.")
         print("2. Run run_seed.bat again so it installs the required packages.")
-        print("3. If the Connect click misses, send a screenshot and your resolution.")
+        print("3. If TAB + ENTER misses Connect, change TAB_PRESSES near the top.")
         input("Press Enter to close...")

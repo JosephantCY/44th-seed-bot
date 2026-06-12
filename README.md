@@ -2,18 +2,20 @@
 
 A small Windows helper for 44th Royal Anglian Squad server seeding.
 
-The bot checks the exact SquadBrowser pages for servers #1 through #4, picks the highest-population server below the target player count, opens it in the user's default browser, and clicks the green **Connect** button.
+The bot checks exact SquadBrowser pages, lets you choose which servers to seed, lets you choose the player count to switch at, opens the selected server in your default browser, and uses **TAB + ENTER** to activate the SquadBrowser **Connect** button.
 
 ## What it does
 
-- Checks 44th Royal Anglian servers #1 to #4.
+- Asks which 44th servers you want to seed.
+- Asks what player count it should switch at.
 - Reads player count and map time from SquadBrowser.
-- Selects the highest player count below the target.
+- Selects the highest player count below the switch count.
+- Shows the current target and next target.
 - Opens the selected server in your default browser.
-- Clicks the green **Connect** button using screen detection.
+- Uses TAB + ENTER to trigger Connect.
 - Rechecks every 60 seconds.
-- Moves to the next best server below the target.
-- Closes Squad when all four servers are at or above the target.
+- Moves to the next best server below the switch count.
+- Closes Squad when the selected servers are all at or above the switch count.
 
 ## Requirements
 
@@ -33,16 +35,44 @@ run_seed.bat
 
 The batch file installs the Python requirements automatically.
 
+## Startup questions
+
+When the bot starts, it asks:
+
+```text
+Servers to seed [1,2,3,4]:
+Which player count should it switch at? [44]:
+```
+
+Examples:
+
+```text
+Servers to seed [1,2,3,4]: 2,3,4
+Which player count should it switch at? [44]: 44
+```
+
+Press Enter to use the default values.
+
 ## Configuration
 
 Open `seed_44th_best.py` and edit:
 
 ```python
-PLAYER_LIMIT = 44
+DEFAULT_PLAYER_LIMIT = 44
 CHECK_INTERVAL_SECONDS = 60
-CLOSE_SQUAD_WHEN_DONE = True
-AUTO_CLICK_CONNECT = True
+
+CONNECT_METHOD = "tab"
+TAB_PRESSES = 11
+PAGE_LOAD_SECONDS = 7
 ```
+
+If TAB + ENTER does not land on Connect, change:
+
+```python
+TAB_PRESSES = 11
+```
+
+Try 7, 8, 9, 10, 11, or 12 depending on browser and page layout.
 
 ## Server links
 
@@ -59,6 +89,6 @@ https://squadbrowser.app/servers/LICENSED-1009245  # Server 4
 
 The bot uses Selenium only to read the SquadBrowser pages.
 
-For joining, it opens the selected page in the default browser and clicks the green Connect button using screen detection. This avoids the verification issue caused by Selenium clicking the button directly.
+For joining, it opens the selected page in the default browser and uses TAB + ENTER. This avoids the SquadBrowser verification issue caused by Selenium clicking the button directly.
 
 The first time your browser opens Steam, you may need to approve the browser/Steam popup.

@@ -1,5 +1,5 @@
 # 44th Seed Bot
-
+BETA VERSION
 A small Windows helper for 44th Royal Anglian Squad server seeding.
 
 The bot checks exact SquadBrowser pages, lets you choose which servers to seed, lets you choose the player count to switch at, opens the selected server in your default browser, and uses **TAB + ENTER** to activate the SquadBrowser **Connect** button.

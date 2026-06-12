@@ -155,7 +155,7 @@ TAB_PRESSES = 11
 PAGE_LOAD_SECONDS = 7
 ```
 
-If the page is loading slowly, increase:
+If the page is loading slowly, increase, also can decrease if page loads fast but not recommended:
 
 ```python
 PAGE_LOAD_SECONDS = 10
